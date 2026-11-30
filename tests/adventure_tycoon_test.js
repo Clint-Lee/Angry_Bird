@@ -41,14 +41,15 @@ test('Crafting & serving waiting customer earns gold, rep, and updates maxGoldHe
         if (ev.some((e) => e.type === 'crafted')) crafted = true;
     }
     assert.ok(crafted);
-    assert.strictEqual(sim.state.stock.potion, 3);
+    const stockAfterCraft = sim.state.stock.potion;
+    assert.ok(stockAfterCraft === 3 || stockAfterCraft === 4, 'Craft produces +1 (or +2 on 16% masterwork proc)');
 
     sim.sim.customers.push({
         id: 99, x: 450, y: 260, desiredId: 'potion', phase: 'waiting', patience: 15, maxPatience: 15
     });
     const ev = [];
     assert.strictEqual(sim.serveCustomer(99, ev), true);
-    assert.strictEqual(sim.state.stock.potion, 2);
+    assert.strictEqual(sim.state.stock.potion, stockAfterCraft - 1);
     assert.ok(sim.state.gold > 60);
     assert.strictEqual(sim.state.maxGoldHeld, sim.state.gold);
     assert.strictEqual(sim.state.reputation, 2);
