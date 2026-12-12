@@ -1767,28 +1767,47 @@ class AngryBirdsMaster {
     // VISUAL PARTICLES & VFX
     // =========================================================================
     createFireball(x, y, radius) {
-        // Shockwave ring
+        const reduced = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        // 双层冲击波：外扩炽橙主环 + 内层白热闪光核
         this.debrisEffects.push({
             type: 'ring',
             x, y,
             radius: 10,
             maxRadius: radius,
             alpha: 1.0,
-            color: '#f97316'
+            color: '#f97316',
+            additive: true
         });
+        if (!reduced) {
+            this.debrisEffects.push({
+                type: 'core_flash',
+                x, y,
+                radius: Math.max(12, radius * 0.18),
+                maxRadius: radius * 0.58,
+                alpha: 0.95,
+                decay: 0.08,
+                color: '#fef08a',
+                additive: true
+            });
+        }
 
-        // Fire & smoke particles
-        for (let i = 0; i < 35; i++) {
+        // 4 阶色温火球与焦烟像素火星（白热 -> 亮琥珀 -> 赤红 -> 焦烟）
+        const ramp = ['#fef08a', '#fb923c', '#ef4444', '#334155'];
+        const count = reduced ? 16 : 36;
+        for (let i = 0; i < count; i++) {
             const angle = Math.random() * Math.PI * 2;
             const spd = 2 + Math.random() * 9;
+            const tier = i % ramp.length;
             this.particles.push({
+                type: tier < 2 ? 'fire_spark' : 'fire',
                 x, y,
                 vx: Math.cos(angle) * spd,
                 vy: Math.sin(angle) * spd - 2,
-                radius: 4 + Math.random() * 8,
-                color: i % 2 === 0 ? '#ef4444' : '#facc15',
+                radius: tier === 3 ? 5 + Math.random() * 6 : 3 + Math.random() * 6,
+                color: ramp[tier],
+                gravity: tier === 3 ? -0.04 : 0.18,
                 alpha: 1.0,
-                decay: 0.02 + Math.random() * 0.025
+                decay: (tier < 2 ? 0.032 : 0.02) + Math.random() * 0.02
             });
         }
     }
@@ -3258,8 +3277,9 @@ class AngryBirdsMaster {
             if (st.alpha <= 0) this.smokeTrails.splice(i, 1);
         }
 
-        // Update particles with rotation, tumble & sway
-        for (let i = this.particles.length - 1; i >= 0; i--) {
+        // Update particles with rotation, tumble & sway (in-place compaction)
+        let pWrite = 0;
+        for (let i = 0; i < this.particles.length; i++) {
             const p = this.particles[i];
             p.x += p.vx;
             p.y += p.vy;
@@ -3269,16 +3289,23 @@ class AngryBirdsMaster {
                 p.x += Math.sin((time + i) * p.swaySpeed) * p.swayAmp * 0.15;
             }
             p.alpha -= p.decay;
-            if (p.alpha <= 0 || p.y > GROUND_Y + 40) this.particles.splice(i, 1);
+            if (p.alpha > 0 && p.y <= GROUND_Y + 40) {
+                this.particles[pWrite++] = p;
+            }
         }
+        this.particles.length = pWrite;
 
-        // Update shockwave rings
-        for (let i = this.debrisEffects.length - 1; i >= 0; i--) {
+        // Update shockwave rings & core flashes (in-place compaction)
+        let rWrite = 0;
+        for (let i = 0; i < this.debrisEffects.length; i++) {
             const ring = this.debrisEffects[i];
-            ring.radius += (ring.maxRadius - ring.radius) * 0.14;
-            ring.alpha -= 0.035;
-            if (ring.alpha <= 0) this.debrisEffects.splice(i, 1);
+            ring.radius += (ring.maxRadius - ring.radius) * (ring.type === 'core_flash' ? 0.22 : 0.14);
+            ring.alpha -= (ring.decay || 0.035);
+            if (ring.alpha > 0) {
+                this.debrisEffects[rWrite++] = ring;
+            }
         }
+        this.debrisEffects.length = rWrite;
 
         // Expire combo banner cleanly when destruction chain ends
         if (this.shotCombo > 0 && performance.now() > this.comboExpiresAt) {
@@ -3921,15 +3948,28 @@ class AngryBirdsMaster {
     }
 
     drawShockwaveRings() {
-        this.debrisEffects.forEach(ring => {
-            this.ctx.strokeStyle = ring.color;
-            this.ctx.lineWidth = 4 * ring.alpha;
-            this.ctx.globalAlpha = Math.max(0, ring.alpha);
-            this.ctx.beginPath();
-            this.ctx.arc(ring.x, ring.y, ring.radius, 0, Math.PI * 2);
-            this.ctx.stroke();
-            this.ctx.globalAlpha = 1.0;
-        });
+        this.ctx.save();
+        for (let i = 0; i < this.debrisEffects.length; i++) {
+            const ring = this.debrisEffects[i];
+            const alpha = Math.max(0, ring.alpha);
+            if (ring.type === 'core_flash') {
+                this.ctx.globalCompositeOperation = 'lighter';
+                this.ctx.globalAlpha = alpha * 0.72;
+                this.ctx.fillStyle = ring.color;
+                this.ctx.beginPath();
+                this.ctx.arc(ring.x, ring.y, ring.radius, 0, Math.PI * 2);
+                this.ctx.fill();
+            } else {
+                this.ctx.globalCompositeOperation = ring.additive ? 'lighter' : 'source-over';
+                this.ctx.strokeStyle = ring.color;
+                this.ctx.lineWidth = 4 * alpha;
+                this.ctx.globalAlpha = alpha;
+                this.ctx.beginPath();
+                this.ctx.arc(ring.x, ring.y, ring.radius, 0, Math.PI * 2);
+                this.ctx.stroke();
+            }
+        }
+        this.ctx.restore();
     }
 
     drawParticles() {
@@ -4052,6 +4092,10 @@ class AngryBirdsMaster {
                 this.ctx.fill();
                 this.ctx.stroke();
                 this.ctx.restore();
+            } else if (p.type === 'fire_spark') {
+                const sz = Math.max(2, Math.round((p.radius || 3) * (0.6 + p.alpha * 0.5)));
+                this.ctx.fillStyle = p.color;
+                this.ctx.fillRect(Math.round(p.x - sz * 0.5), Math.round(p.y - sz * 0.5), sz, sz);
             } else {
                 this.ctx.fillStyle = p.color;
                 this.ctx.beginPath();
