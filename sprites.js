@@ -785,6 +785,12 @@ class SpriteRenderer {
 
         if (flags.scaleX !== undefined && flags.scaleY !== undefined) {
             ctx.scale(flags.scaleX, flags.scaleY);
+        } else if (!flags.inFlight && !flags.hurt) {
+            const idlePhase = (x || 0) * 0.05;
+            const breath = Math.sin(time * 4.2 + idlePhase);
+            ctx.rotate(Math.sin(time * 2.6 + (x || 0) * 0.03) * 0.045);
+            ctx.scale(1 + breath * 0.032, 1 - breath * 0.032);
+            if (flags.phase === undefined) flags = { ...flags, phase: idlePhase };
         }
 
         // Fluttering wings during hop jump
@@ -1228,7 +1234,7 @@ class SpriteRenderer {
     }
 
     _drawExpressiveBirdEyesAndBeak(ctx, r, browColor, time, flags, browScale = 1) {
-        const blink = !flags.inFlight && !flags.strained && (Math.sin(time * 2.3) > 0.97);
+        const blink = !flags.inFlight && !flags.strained && (flags.blinking || Math.sin(time * 2.3 + (flags.phase || 0)) > 0.955);
 
         // Eyes
         ctx.fillStyle = '#ffffff';
@@ -1360,7 +1366,12 @@ class SpriteRenderer {
         ctx.translate(x, y);
         ctx.rotate(pigBody.angle);
 
-        if (terrified) {
+        if (!terrified) {
+            const pigSeed = pData.seed || 0;
+            const pigBreath = Math.sin(time * 3.4 + pigSeed);
+            ctx.rotate(Math.sin(time * 2.2 + pigSeed) * 0.03);
+            ctx.scale(1 + pigBreath * 0.035, 1 - pigBreath * 0.035);
+        } else {
             // Trembling terror shake
             ctx.translate(Math.sin(time * 50) * 1.5, Math.cos(time * 45) * 1.0);
 
@@ -1380,7 +1391,7 @@ class SpriteRenderer {
         }
 
         // Round Pig Ears (wiggle slightly)
-        const earWiggle = Math.sin(time * 3.5 + pData.seed) * 0.08;
+        const earWiggle = Math.sin(time * 3.5 + pData.seed) * 0.14;
         [-1, 1].forEach(dir => {
             ctx.save();
             ctx.translate(dir * r * 0.66, -r * 0.72);
